@@ -514,7 +514,7 @@ with event_tab:
     st.caption("Distance for polygon events is approximated using the mean of the outer-ring coordinates. EONET is a curated global event feed, not a complete local hazard service or warning system.")
     st.download_button("Download event investigation CSV", events_near.to_csv(index=False).encode(), "nearby_environmental_events.csv", "text/csv")
 
-with imagery_tab:
+
     
 with imagery_tab:
     st.subheader("NASA satellite imagery")
