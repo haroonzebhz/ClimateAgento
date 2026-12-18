@@ -232,17 +232,60 @@ def power_daily(lat: float, lon: float, start: str, end: str) -> pd.DataFrame:
     return df.dropna(subset=["date"]).sort_values("date").reset_index(drop=True)
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def gibs_true_color(image_day: date) -> bytes:
-    """Fetch global MODIS Terra true-colour imagery from NASA GIBS WMS."""
-    params = {"SERVICE":"WMS", "REQUEST":"GetMap", "VERSION":"1.1.1",
-              "LAYERS":"MODIS_Terra_CorrectedReflectance_TrueColor", "STYLES":"",
-              "FORMAT":"image/jpeg", "SRS":"EPSG:4326", "BBOX":"-180,-90,180,90",
-              "WIDTH":"1200", "HEIGHT":"600", "TIME":image_day.isoformat()}
-    response = requests.get(GIBS_WMS_URL, params=params, timeout=TIMEOUT)
-    response.raise_for_status()
-    if "image" not in response.headers.get("content-type", "").lower():
-        raise ValueError("NASA GIBS did not return an image for this date/product.")
-    return response.content
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def gibs_true_color(image_day: date):
+    """Fetch the latest available MODIS Terra true-colour image."""
+    from datetime import timedelta
+
+    for offset in range(15):
+        requested_day = image_day - timedelta(days=offset)
+
+        params = {
+            "SERVICE": "WMS",
+            "REQUEST": "GetMap",
+            "VERSION": "1.1.1",
+            "LAYERS": "MODIS_Terra_CorrectedReflectance_TrueColor",
+            "STYLES": "",
+            "FORMAT": "image/png",
+            "SRS": "EPSG:4326",
+            "BBOX": "-180,-90,180,90",
+            "WIDTH": "1200",
+            "HEIGHT": "600",
+            "TIME": requested_day.isoformat(),
+        }
+
+        response = requests.get(
+            GIBS_WMS_URL,
+            params=params,
+            timeout=TIMEOUT
+        )
+        response.raise_for_status()
+
+        content_type = response.headers.get(
+            "content-type", ""
+        ).lower()
+
+        if content_type.startswith("image/"):
+            return response.content, requested_day
+
+    raise ValueError(
+        "No usable satellite image was returned "
+        "for the selected date or the previous 14 days."
+    )
+
+
+#def gibs_true_color(image_day: date) -> bytes:
+    #"""Fetch global MODIS Terra true-colour imagery from NASA GIBS WMS."""
+    #params = {"SERVICE":"WMS", "REQUEST":"GetMap", "VERSION":"1.1.1",
+              #"LAYERS":"MODIS_Terra_CorrectedReflectance_TrueColor", "STYLES":"",
+              #"FORMAT":"image/jpeg", "SRS":"EPSG:4326", "BBOX":"-180,-90,180,90",
+              #"WIDTH":"1200", "HEIGHT":"600", "TIME":image_day.isoformat()}
+    #response = requests.get(GIBS_WMS_URL, params=params, timeout=TIMEOUT)
+    #response.raise_for_status()
+    #if "image" not in response.headers.get("content-type", "").lower():
+       # raise ValueError("NASA GIBS did not return an image for this date/product.")
+    #return response.content
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def eonet_events(days: int = 365, limit: int = 500) -> list[dict[str, Any]]:
@@ -472,19 +515,61 @@ with event_tab:
     st.download_button("Download event investigation CSV", events_near.to_csv(index=False).encode(), "nearby_environmental_events.csv", "text/csv")
 
 with imagery_tab:
-    st.subheader("NASA GIBS satellite imagery")
-    image_day = st.date_input("Satellite image date", value=date.today()-timedelta(days=5), max_value=date.today(), key="gibs_day")
-    st.caption("MODIS Terra true-colour imagery. The most recent available image depends on satellite acquisition and processing latency.")
-    if st.button("Load NASA satellite image"):
-        try:
-            with st.spinner("Requesting imagery from NASA GIBS…"):
-                image_bytes = gibs_true_color(image_day)
-            st.image(image_bytes, caption=f"NASA GIBS MODIS Terra true colour — {image_day}", use_container_width=True)
-        except Exception as exc:
-            st.warning(f"Imagery unavailable for this date/product: {exc}")
-            st.markdown("[Explore NASA Worldview](https://worldview.earthdata.nasa.gov/)")
-    else:
-        st.markdown("[Explore NASA Worldview](https://worldview.earthdata.nasa.gov/)")
+    
+with imagery_tab:
+    st.subheader("NASA satellite imagery")
+
+    st.write(
+        "Explore NASA MODIS Terra true-colour satellite imagery."
+    )
+
+    image_day = st.date_input(
+        "Select satellite image date",
+        value=date.today() - timedelta(days=10),
+        max_value=date.today(),
+        key="gibs_day"
+    )
+
+    try:
+        with st.spinner(
+            "Loading satellite imagery from NASA GIBS..."
+        ):
+            image_bytes, actual_day = gibs_true_color(image_day)
+
+        st.image(
+            image_bytes,
+            caption=(
+                f"NASA MODIS Terra True Colour | "
+                f"Available image date: {actual_day}"
+            ),
+            use_container_width=True
+        )
+
+        st.success(
+            f"Satellite imagery successfully loaded: {actual_day}"
+        )
+
+    except Exception as exc:
+        st.error(f"NASA imagery could not be loaded: {exc}")
+
+    st.markdown(
+        "[Explore more satellite imagery in NASA Worldview]"
+        "(https://worldview.earthdata.nasa.gov/)"
+    )
+
+    # st.subheader("NASA GIBS satellite imagery")
+    # image_day = st.date_input("Satellite image date", value=date.today()-timedelta(days=5), max_value=date.today(), key="gibs_day")
+    # st.caption("MODIS Terra true-colour imagery. The most recent available image depends on satellite acquisition and processing latency.")
+    # if st.button("Load NASA satellite image"):
+    #     try:
+    #         with st.spinner("Requesting imagery from NASA GIBS…"):
+    #             image_bytes = gibs_true_color(image_day)
+    #         st.image(image_bytes, caption=f"NASA GIBS MODIS Terra true colour — {image_day}", use_container_width=True)
+    #     except Exception as exc:
+    #         st.warning(f"Imagery unavailable for this date/product: {exc}")
+    #         st.markdown("[Explore NASA Worldview](https://worldview.earthdata.nasa.gov/)")
+    # else:
+    #     st.markdown("[Explore NASA Worldview](https://worldview.earthdata.nasa.gov/)")
 
 with adaptation_tab:
     st.subheader("Evidence-backed adaptation insights")
